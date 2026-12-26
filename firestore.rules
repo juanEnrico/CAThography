@@ -1,0 +1,357 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // GLOBAL SAFETY NET (Default Deny)
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // PRIMITIVE HELPERS
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailId(id) {
+      return id is string && id.size() >= 5 && id.size() <= 150 && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    // Bootstrapped primary owner admin (verified Google email)
+    function isPrimaryAdmin() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'girip0g28@gmail.com';
+    }
+
+    function hasStaffRole(roleName) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/staffRoles/$(request.auth.token.email.lower()))
+        && get(/databases/$(database)/documents/staffRoles/$(request.auth.token.email.lower())).data.role == roleName;
+    }
+
+    function isAdmin() {
+      return isPrimaryAdmin() || hasStaffRole('admin');
+    }
+
+    function isVolunteer() {
+      return hasStaffRole('volunteer');
+    }
+
+    function isModerator() {
+      return hasStaffRole('moderator');
+    }
+
+    function isStaff() {
+      return isAdmin() || isVolunteer() || isModerator();
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // =========================================================================
+    // ENTITY VALIDATION BLUEPRINTS
+    // =========================================================================
+    function isValidStaffRole(data, emailKey) {
+      return data.keys().hasAll(['email', 'role', 'displayName', 'title', 'assignedBy', 'assignedAt'])
+        && data.keys().hasOnly(['email', 'role', 'displayName', 'title', 'assignedBy', 'assignedAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 150
+        && data.email == emailKey
+        && data.role in ['admin', 'volunteer', 'moderator']
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.assignedBy is string && data.assignedBy.size() >= 1 && data.assignedBy.size() <= 150
+        && data.assignedAt is string && data.assignedAt.size() >= 1 && data.assignedAt.size() <= 60;
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'photoURL', 'lastLoginAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'lastLoginAt'])
+        && data.uid is string && data.uid == uid && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 150
+        && data.email.lower() == request.auth.token.email.lower()
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.lastLoginAt is string && data.lastLoginAt.size() >= 1 && data.lastLoginAt.size() <= 60;
+    }
+
+    function isValidMerchItem(data, docId) {
+      return data.keys().hasAll(['id', 'title', 'category', 'price', 'description', 'material', 'rescueImpact', 'imageUrl', 'inStock', 'sizes', 'colors'])
+        && data.keys().hasOnly(['id', 'title', 'category', 'price', 'description', 'material', 'rescueImpact', 'imageUrl', 'inStock', 'sizes', 'colors', 'featuredCatId', 'badge'])
+        && data.id is string && data.id == docId && data.id.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.price is number && data.price > 0 && data.price <= 10000000
+        && data.description is string && data.description.size() <= 1000
+        && data.material is string && data.material.size() <= 200
+        && data.rescueImpact is string && data.rescueImpact.size() <= 250
+        && data.imageUrl is string && data.imageUrl.size() <= 500
+        && data.inStock is bool
+        && data.sizes is list && data.sizes.size() <= 20 && (data.sizes.size() == 0 || data.sizes[0] is string)
+        && data.colors is list && data.colors.size() <= 20 && (data.colors.size() == 0 || data.colors[0] is map)
+        && isValidOptionalString(data, 'featuredCatId', 100)
+        && isValidOptionalString(data, 'badge', 60);
+    }
+
+    function isValidRescueCat(data, docId) {
+      return data.keys().hasAll(['id', 'name', 'estimatedAge', 'gender', 'breed', 'status', 'intakeDate', 'rescueLocation', 'story', 'medicalNotes', 'personalityTags', 'beforePhotoUrl', 'beforePhotoCaption', 'afterPhotoUrl', 'afterPhotoCaption', 'sponsoredAmount', 'milestones'])
+        && data.keys().hasOnly(['id', 'name', 'estimatedAge', 'gender', 'breed', 'status', 'intakeDate', 'rescueLocation', 'story', 'medicalNotes', 'personalityTags', 'beforePhotoUrl', 'beforePhotoCaption', 'afterPhotoUrl', 'afterPhotoCaption', 'sponsoredAmount', 'milestones', 'featuredMerchId'])
+        && data.id is string && data.id == docId && data.id.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.estimatedAge is string && data.estimatedAge.size() <= 50
+        && data.gender in ['Female', 'Male']
+        && data.breed is string && data.breed.size() <= 100
+        && data.status in ['Sanctuary Resident', 'Medical Recovery', 'Quarantine & Intake', 'Special Needs Care']
+        && data.intakeDate is string && data.intakeDate.size() <= 50
+        && data.rescueLocation is string && data.rescueLocation.size() <= 200
+        && data.story is string && data.story.size() <= 2000
+        && data.medicalNotes is string && data.medicalNotes.size() <= 1000
+        && data.personalityTags is list && data.personalityTags.size() <= 20 && (data.personalityTags.size() == 0 || data.personalityTags[0] is string)
+        && data.beforePhotoUrl is string && data.beforePhotoUrl.size() <= 500
+        && data.beforePhotoCaption is string && data.beforePhotoCaption.size() <= 300
+        && data.afterPhotoUrl is string && data.afterPhotoUrl.size() <= 500
+        && data.afterPhotoCaption is string && data.afterPhotoCaption.size() <= 300
+        && data.sponsoredAmount is number && data.sponsoredAmount >= 0 && data.sponsoredAmount <= 100000000
+        && data.milestones is list && data.milestones.size() <= 50 && (data.milestones.size() == 0 || data.milestones[0] is map)
+        && isValidOptionalString(data, 'featuredMerchId', 128);
+    }
+
+    function isValidInquiry(data, docId) {
+      return data.keys().hasAll(['id', 'type', 'applicantName', 'email', 'phone', 'addressOrCity', 'message', 'status', 'submittedAt', 'internalNotes'])
+        && data.keys().hasOnly(['id', 'type', 'targetCatId', 'targetCatName', 'applicantName', 'email', 'phone', 'addressOrCity', 'message', 'status', 'submittedAt', 'internalNotes', 'assignedTo'])
+        && data.id is string && data.id == docId && data.id.size() <= 128
+        && data.type in ['sponsorship_inquiry', 'merch_inquiry', 'general_contact']
+        && isValidOptionalString(data, 'targetCatId', 100)
+        && isValidOptionalString(data, 'targetCatName', 100)
+        && data.applicantName is string && data.applicantName.size() >= 1 && data.applicantName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && data.phone is string && data.phone.size() <= 50
+        && data.addressOrCity is string && data.addressOrCity.size() <= 200
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 3000
+        && data.status in ['New', 'Under Review', 'Approved', 'Contacted', 'Archived']
+        && data.submittedAt is string && data.submittedAt.size() <= 60
+        && data.internalNotes is list && data.internalNotes.size() <= 50 && (data.internalNotes.size() == 0 || data.internalNotes[0] is string)
+        && isValidOptionalString(data, 'assignedTo', 120);
+    }
+
+    function isValidOrder(data, docId) {
+      return data.keys().hasAll(['id', 'orderNumber', 'customerName', 'customerEmail', 'shippingAddress', 'items', 'donationAmount', 'donationFundTarget', 'subtotal', 'tax', 'shipping', 'total', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'orderNumber', 'customerName', 'customerEmail', 'shippingAddress', 'items', 'donationAmount', 'donationFundTarget', 'subtotal', 'tax', 'shipping', 'total', 'status', 'createdAt', 'trackingNumber'])
+        && data.id is string && data.id == docId && data.id.size() <= 128
+        && data.orderNumber is string && data.orderNumber.size() >= 1 && data.orderNumber.size() <= 50
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 150
+        && data.shippingAddress is map && data.shippingAddress.keys().size() <= 10
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50 && data.items[0] is map
+        && data.donationAmount is number && data.donationAmount >= 0 && data.donationAmount <= 10000000
+        && data.donationFundTarget is string && data.donationFundTarget.size() <= 150
+        && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 10000000
+        && data.tax is number && data.tax >= 0 && data.tax <= 10000000
+        && data.shipping is number && data.shipping >= 0 && data.shipping <= 10000000
+        && data.total is number && data.total >= 0 && data.total <= 30000000
+        && data.status in ['Confirmed', 'Processing', 'Shipped', 'Delivered']
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && isValidOptionalString(data, 'trackingNumber', 100);
+    }
+
+    function isValidSocialPost(data, docId) {
+      return data.keys().hasAll(['id', 'author', 'handle', 'date', 'caption', 'imageUrl', 'likes', 'commentsCount', 'comments', 'tags'])
+        && data.keys().hasOnly(['id', 'author', 'handle', 'date', 'caption', 'imageUrl', 'likes', 'likedByMe', 'commentsCount', 'comments', 'tags', 'relatedCatId'])
+        && data.id is string && data.id == docId && data.id.size() <= 128
+        && data.author is string && data.author.size() >= 1 && data.author.size() <= 100
+        && data.handle is string && data.handle.size() <= 80
+        && data.date is string && data.date.size() <= 60
+        && data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 3000
+        && data.imageUrl is string && data.imageUrl.size() <= 500
+        && data.likes is number && data.likes >= 0 && data.likes <= 10000000
+        && (!('likedByMe' in data) || data.likedByMe is bool)
+        && data.commentsCount is number && data.commentsCount >= 0 && data.commentsCount <= 10000
+        && data.comments is list && data.comments.size() <= 200 && (data.comments.size() == 0 || data.comments[0] is map)
+        && data.tags is list && data.tags.size() <= 20 && (data.tags.size() == 0 || data.tags[0] is string)
+        && isValidOptionalString(data, 'relatedCatId', 100);
+    }
+
+    function isValidAuditLog(data, docId) {
+      return data.keys().hasAll(['id', 'timestamp', 'userId', 'userName', 'userRole', 'actionType', 'targetEntity', 'targetId', 'description'])
+        && data.keys().hasOnly(['id', 'timestamp', 'userId', 'userName', 'userRole', 'actionType', 'targetEntity', 'targetId', 'description', 'changesSummary'])
+        && data.id is string && data.id == docId && data.id.size() <= 128
+        && data.timestamp is string && data.timestamp.size() <= 60
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && data.userRole in ['admin', 'volunteer', 'moderator']
+        && data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 100
+        && data.targetEntity is string && data.targetEntity.size() >= 1 && data.targetEntity.size() <= 80
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 150
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 1000
+        && isValidOptionalString(data, 'changesSummary', 1000);
+    }
+
+    // =========================================================================
+    // COLLECTION RULES
+    // =========================================================================
+
+    // 1. Staff Roles (RBAC Source of Truth — Admin-Managed Only)
+    match /staffRoles/{staffEmail} {
+      allow get: if isValidEmailId(staffEmail)
+        && isVerifiedUser()
+        && (staffEmail == request.auth.token.email.lower() || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidEmailId(staffEmail)
+        && isValidStaffRole(incoming(), staffEmail)
+        && isAdmin();
+      allow update: if isValidEmailId(staffEmail)
+        && isValidStaffRole(incoming(), staffEmail)
+        && isAdmin()
+        && incoming().email == existing().email
+        && (staffEmail != 'girip0g28@gmail.com' || incoming().role == 'admin')
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'title', 'assignedBy', 'assignedAt']);
+      allow delete: if isValidEmailId(staffEmail)
+        && isAdmin()
+        && staffEmail != 'girip0g28@gmail.com';
+    }
+
+    // 2. Registered Google Users Directory (PII Isolated to Self & Admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId)
+        && isVerifiedUser()
+        && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId);
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'lastLoginAt']);
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 3. Merchandise Catalog (Public Read, Admin-Only Write)
+    match /merch/{merchId} {
+      allow read: if true;
+      allow create: if isValidId(merchId)
+        && isValidMerchItem(incoming(), merchId)
+        && isAdmin();
+      allow update: if isValidId(merchId)
+        && isValidMerchItem(incoming(), merchId)
+        && isAdmin()
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'price', 'description', 'material', 'rescueImpact', 'imageUrl', 'inStock', 'sizes', 'colors', 'featuredCatId', 'badge']);
+      allow delete: if isValidId(merchId) && isAdmin();
+    }
+
+    // 4. Rescue Cats & Milestones (Public Read, Admin & Volunteer Write)
+    match /cats/{catId} {
+      allow read: if true;
+      allow create: if isValidId(catId)
+        && isValidRescueCat(incoming(), catId)
+        && (isAdmin() || isVolunteer());
+      allow update: if isValidId(catId)
+        && isValidRescueCat(incoming(), catId)
+        && incoming().id == existing().id
+        && (
+          isAdmin() ||
+          (isVolunteer() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'medicalNotes', 'story', 'milestones', 'sponsoredAmount', 'beforePhotoUrl', 'beforePhotoCaption', 'afterPhotoUrl', 'afterPhotoCaption', 'personalityTags']))
+        );
+      allow delete: if isValidId(catId) && isAdmin();
+    }
+
+    // 5. Inquiries (Public Submission, Admin & Volunteer Review — PII Protected)
+    match /inquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && (isAdmin() || isVolunteer());
+      allow list: if isAdmin() || isVolunteer();
+      allow create: if isValidId(inquiryId)
+        && isValidInquiry(incoming(), inquiryId)
+        && (
+          isAdmin() ||
+          (incoming().status == 'New' && incoming().internalNotes.size() == 0)
+        );
+      allow update: if isValidId(inquiryId)
+        && isValidInquiry(incoming(), inquiryId)
+        && incoming().id == existing().id
+        && incoming().submittedAt == existing().submittedAt
+        && (isAdmin() || isVolunteer())
+        && (
+          isAdmin() ||
+          (existing().status != 'Archived' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'internalNotes', 'assignedTo']))
+        );
+      allow delete: if isValidId(inquiryId) && isAdmin();
+    }
+
+    // 6. Orders (Public Checkout Submission, Admin & Volunteer Fulfillment — PII Protected)
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (isAdmin() || isVolunteer());
+      allow list: if isAdmin() || isVolunteer();
+      allow create: if isValidId(orderId)
+        && isValidOrder(incoming(), orderId)
+        && (isAdmin() || incoming().status == 'Confirmed');
+      allow update: if isValidId(orderId)
+        && isValidOrder(incoming(), orderId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && (isAdmin() || isVolunteer())
+        && (
+          isAdmin() ||
+          (existing().status != 'Delivered' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'trackingNumber']))
+        );
+      allow delete: if false;
+    }
+
+    // 7. Social Dispatches & Rescue Photo Diary (Public Read, Staff Publish/Moderate, Verified User Engagement)
+    match /socialPosts/{postId} {
+      allow read: if true;
+      allow create: if isValidId(postId)
+        && isValidSocialPost(incoming(), postId)
+        && isStaff();
+      allow update: if isValidId(postId)
+        && isValidSocialPost(incoming(), postId)
+        && incoming().id == existing().id
+        && (
+          isStaff() ||
+          (isVerifiedUser() && incoming().diff(existing()).affectedKeys().hasOnly(['likes'])) ||
+          (isVerifiedUser() && incoming().diff(existing()).affectedKeys().hasOnly(['comments', 'commentsCount']))
+        );
+      allow delete: if isValidId(postId) && isStaff();
+    }
+
+    // 8. Immutable Security Audit Log (Staff Only)
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isStaff();
+      allow list: if isStaff();
+      allow create: if isValidId(logId)
+        && isValidAuditLog(incoming(), logId)
+        && isStaff()
+        && (isAdmin() || incoming().userId == request.auth.uid);
+      allow update, delete: if false;
+    }
+
+    // 9. Connection Health Check
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "CAThography",
+  "description": "CAThography Cat Cabin & Souvenir Shop — an independent cage-free cat rescue sanctuary in Laoag City, Ilocos Norte, Philippines, founded in 2018 by Sheena Leigh Cabuyaban.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
